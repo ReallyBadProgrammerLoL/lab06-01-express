@@ -1,31 +1,31 @@
-name: Trivy Security Gate # Название проверки на вкладке Actions.
-on: [push, pull_request] # Проверка коммитов и запросов на слияние.
-permissions: # Минимальные права токена данной проверки.
-  contents: read # Чтение кода и файлов зависимостей репозитория.
-jobs: # Задания, выполняемые отдельными раннерами.
-  trivy: # Сканирование зависимостей и применение условия блокировки.
-    runs-on: ubuntu-latest # Образ облачного раннера GitHub.
-    steps: # Последовательность шагов проверки.
-      - uses: actions/checkout@v6 # Получает код проверяемого коммита.
-        with: # Параметры получения исходников.
-          persist-credentials: false # Не оставляет токен в конфигурации Git.
-      - name: Установка Trivy # Читаемое имя шага установки.
-        uses: aquasecurity/setup-trivy@e07451d2e059ed86c2870430ea286b3a9e0bf241 # Официальный установщик, закреплённый на коммите.
-        with: # Параметры установки Trivy.
-          version: v0.77.0 # Та же версия Trivy, что использовалась локально.
-      - name: Сканирование lock-файла # Готовит JSON-отчёт для проверки политики.
-        run: trivy fs --scanners vuln --format json --output trivy.json --exit-code 0 . # Сохраняет находки до оценки порога.
-      - name: Блокировка по CRITICAL или CWE # Завершает рабочий процесс при совпадении.
-        run: | # Команды выполняются в оболочке раннера.
+name: Trivy Security Gate
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Установка Trivy
+        uses: aquasecurity/setup-trivy@e07451d2e059ed86c2870430ea286b3a9e0bf241
+        with: 
+          version: v0.77.0
+      - name: Сканирование lock-файла
+        run: trivy fs --scanners vuln --format json --output trivy.json --exit-code 0 . 
+      - name: Блокировка по CRITICAL или CWE
+        run: |
           set -euo pipefail # Ошибка любой команды прерывает проверку.
           jq '[.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL" or ((.CweIDs // []) | length > 0)) | {VulnerabilityID, PkgName, InstalledVersion, FixedVersion, Severity, CweIDs}]' trivy.json > gate.json # Извлекает совпадения и их CWE из JSON.
           cat gate.json # Показывает поля находок в логе Actions.
           jq -e 'length == 0' gate.json >/dev/null || exit 1 # Завершает шаг с кодом 1 при совпадении.
-      - name: Сохранение JSON # Позволяет скачать отчёт из запуска Actions.
-        if: always() # Публикует отчёт и при блокировке.
-        uses: actions/upload-artifact@v6 # Загружает артефакт в этот запуск.
-        with: # Параметры артефакта Actions.
-          name: trivy-results # Имя архива в интерфейсе GitHub.
-          path: | # Два файла, сформированные в ходе проверки.
+      - name: Сохранение JSON
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: trivy-results 
+          path: |
             trivy.json
             gate.json
