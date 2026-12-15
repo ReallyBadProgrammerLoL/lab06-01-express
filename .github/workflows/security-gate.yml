@@ -1,0 +1,83 @@
+name: Trivy Security Gate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@e07451d2e059ed86c2870430ea286b3a9e0bf241
+        with:
+          version: v0.77.0
+
+      - name: Scan dependencies
+        run: |
+          trivy fs \
+            --scanners vuln \
+            --format json \
+            --output trivy.json \
+            --exit-code 0 \
+            .
+
+      - name: Analyze vulnerabilities
+        run: |
+          set -euo pipefail
+
+          jq -e 'any(.Results[];
+            .Target == "package-lock.json" and
+            .Type == "npm" and
+            (.Packages | length > 0)
+          )' trivy.json
+
+          jq '.Results[] | {
+            Target,
+            Type,
+            Packages: (.Packages | length),
+            Vulnerabilities: (.Vulnerabilities | length)
+          }' trivy.json
+
+          jq '[
+            .Results[] |
+            .Vulnerabilities[]? |
+            select(
+              .Severity == "CRITICAL" or
+              ((.CweIDs // []) | length > 0)
+            ) |
+            {
+              VulnerabilityID,
+              PkgName,
+              InstalledVersion,
+              FixedVersion,
+              Severity,
+              CweIDs
+            }
+          ]' trivy.json > gate.json
+
+          cat gate.json
+
+      - name: Security Gate
+        run: |
+          jq -e 'length == 0' gate.json || exit 1
+
+      - name: Upload security reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: trivy-results
+          path: |
+            trivy.json
+            gate.json
+          retention-days: 30
